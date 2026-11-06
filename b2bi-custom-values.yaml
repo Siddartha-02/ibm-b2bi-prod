@@ -1,0 +1,183 @@
+# ==============================================================================
+# IBM Sterling B2B Integrator - Custom Values for AWS EKS & RDS MSSQL
+# ==============================================================================
+
+global:
+  license: true
+  image:
+    repository: "siddartha02/b2b-si"
+    tag: "latest"
+    digest: ""                        # Must be empty to pull by tag from Docker Hub
+    pullPolicy: "IfNotPresent"
+    pullSecret: "dockerhub-secret-b2bi-image"
+
+arch:
+  amd64: "3 - Most preferred"
+  ppc64le: "0 - Do not use"
+  s390x: "0 - Do not use"
+
+serviceAccount:
+  name: default
+
+# ------------------------------------------------------------------------------
+# ASI (Application Server Independent) Pod & Services
+# ------------------------------------------------------------------------------
+asi:
+  replicaCount: 1
+  env:
+    jvmOptions: "-Dcom.ibm.jsse2.overrideDefaultTLS=true -Djdk.tls.client.protocols=TLSv1.2"
+  javaSecurity:
+    keystoreSecret:
+    truststoreSecret: b2bi-custom-cacert
+  extraSecrets:
+    - mountAsVolume: true
+      secretName: b2bi-custom-cacert
+  startupProbe:
+    command: "/bin/sh"
+    arg:
+      - "-c"
+      - "/ibm/b2bi/install/bin/b2biLivelinessCheck.sh asi"
+    initialDelaySeconds: 60
+    timeoutSeconds: 30
+    periodSeconds: 30
+    failureThreshold: 30
+  readinessProbe:
+    command: "/bin/sh"
+    arg:
+      - "-c"
+      - "/ibm/b2bi/install/bin/b2biLivelinessCheck.sh asi"
+    initialDelaySeconds: 10
+    timeoutSeconds: 30
+    periodSeconds: 30
+  resources:
+    requests:
+      cpu: "1000m"
+      memory: "4Gi"
+      ephemeral-storage: "2Gi"
+    limits:
+      cpu: "1800m"
+      memory: "6Gi"
+      ephemeral-storage: "4Gi"
+
+  autoscaling:
+    enabled: false
+
+  # Frontend Service: B2Bi Admin Dashboard / UI exposed via AWS Load Balancer
+  frontendService:
+    type: LoadBalancer
+    ports:
+      http:
+        name: http
+        port: 35000
+        targetPort: http
+        protocol: TCP
+      https:
+        name: https
+        port: 35001
+        targetPort: https
+        protocol: TCP
+
+  # Backend Service: Inbound B2B Protocol Adapters (ClusterIP avoids extra AWS ELB cost)
+  backendService:
+    type: ClusterIP
+    ports:
+      - name: adapter-1
+        port: 30201
+        targetPort: 30201
+        protocol: TCP
+
+# ------------------------------------------------------------------------------
+# AC and API Servers (Scaled down to 0 replicas to fit free/budget tier)
+# ------------------------------------------------------------------------------
+ac:
+  replicaCount: 0
+
+api:
+  replicaCount: 0
+
+# ------------------------------------------------------------------------------
+# Storage Configuration
+# ------------------------------------------------------------------------------
+logs:
+  enableAppLogOnConsole: true         # Logs stream directly to stdout/stderr (No PVC)
+
+persistence:
+  enabled: true
+  useDynamicProvisioning: true
+
+# 1Gi gp2 EBS volume for JDBC Driver (mssql-jdbc.jar)
+appResourcesPVC:
+  enabled: true
+  storageClassName: "efs-sc"
+  accessMode: "ReadWriteMany"
+  size: "1Gi"
+  preDefinedResourcePVCName: "b2bi-resources-efs-pvc"
+
+appDocumentsPVC:
+  enabled: false                      # Documents stored in DB
+
+ingress:
+  enabled: false                      # Using direct LoadBalancer service instead of Ingress
+
+# ------------------------------------------------------------------------------
+# AWS RDS SQL Server Express Database Configuration
+# ------------------------------------------------------------------------------
+setupCfg:
+  basePort: 50000
+  defaultDocumentStorageType: DB
+  systemPassphraseSecret: "b2b-system-passphrase-secret"
+  
+  dbVendor: "MSSQL"
+  dbHost: "b2bi-mssql-db.clwemgueom5b.ap-south-1.rds.amazonaws.com"
+  dbPort: 1433
+  dbData: "b2bidb"
+  dbDrivers: "mssql-jdbc.jar"
+  dbSecret: "b2b-db-secret"
+  dbCreateSchema: true
+  usessl: false
+  tlsVersion: "TLSv1.2"
+  mssqlTrustServerCertificate: "true"
+
+  adminEmailAddress: "admin@example.com"
+  smtpHost: "localhost"
+  enableFipsMode: false
+  nistComplianceMode: "off"
+  licenseAcceptEnableSfg: false
+  licenseAcceptEnableEbics: false
+  licenseAcceptEnableFinancialServices: false
+  licenseAcceptEnableFileOperation: false
+
+env:
+  extraEnvs:
+    - name: IBM_JAVA_OPTIONS
+      value: "-Dcom.ibm.jsse2.overrideDefaultTLS=true -Djdk.tls.client.protocols=TLSv1.2"
+
+# ------------------------------------------------------------------------------
+# DB Setup Job (Runs on First-Time Install)
+# ------------------------------------------------------------------------------
+dataSetup:
+  enabled: false
+  upgrade: false
+  image:
+    repository: "siddartha1905/b2b-db"
+    tag: "latest"
+    digest: ""                        # Must be empty to pull by tag from Docker Hub
+    pullPolicy: "IfNotPresent"
+    pullSecret: "dockerhub-secret-db-image"
+
+# ------------------------------------------------------------------------------
+# Helper / Test Container Image
+# ------------------------------------------------------------------------------
+test:
+  image:
+    repository: "docker.io/bitnami"
+    name: "kubectl"
+    tag: "latest"
+    digest: ""
+    pullPolicy: "IfNotPresent"
+
+# ------------------------------------------------------------------------------
+# Purge CronJob
+# ------------------------------------------------------------------------------
+purge:
+  enabled: false
