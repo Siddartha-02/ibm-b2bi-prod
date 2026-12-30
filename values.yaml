@@ -10,7 +10,7 @@ global:
   ## SFG  @ https://ibm.biz/BdPzHv
   license: false
   image:
-    repository: "cp.icr.io/cp/ibm-b2bi/b2bi"
+    repository: "cp.icr.io/cp/ibm-b2bi/b2bi-lts"
   # Provide the tag value in double quotes
     tag: "6.1.2.0"
   # If digest is specified, it takes precedence over tag
